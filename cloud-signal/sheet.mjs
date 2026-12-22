@@ -17,7 +17,17 @@ function count(v){
 export function readRows(rows,time){
   const [head,...data]=rows;
   const {today,yesterday}=dates(time);
-  if(!head||!['日付','連続','累計'].every((name,i)=>String(head[[0,1,6][i]]).trim()===name))throw Error('SCHEMA');
+  const labelled=head && ['日付','連続','累計'].every((name,i)=>String(head[[0,1,6][i]]).trim()===name);
+  if(!labelled){
+    // Original A2:S used positional columns. Require distinct matching records.
+    const days=new Set();
+    for(const r of data){
+      const d=day(r[0]) || (/^(?:0?[1-9]|1[0-2])\/(?:0?[1-9]|[12]\d|3[01])$/.test(String(r[0]).trim())?String(r[0]):null);
+      const streak=count(r[1]),completed=count(r[3]),total=count(r[6]);
+      if(d && streak!==null && completed!==null && total!==null && total>=completed)days.add(d);
+    }
+    if(days.size<3)throw Error('SCHEMA');
+  }
   const find=d=>{
     const hits=data.filter(r=>day(r[0])===d);
     return hits.length===1?hits[0]:null;
