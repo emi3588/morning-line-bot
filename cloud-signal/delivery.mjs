@@ -32,6 +32,19 @@ export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient
     if(!Number.isFinite(at)||at>now+5000||now-at>1800000||new Date(at).getUTCHours()!==22||
        ![0,5].includes(new Date(at).getUTCMinutes()))throw Error('TIME');
   }
+  if(mode==='check'){
+    const failures=[];
+    let data=dates(now);
+    try{data=await load(env,now)}catch(e){failures.push(e.message==='SCHEMA'?'COLUMNS':'SHEETS')}
+    try{
+      const q=await line('quota'),u=await line('quota/consumption');
+      if(q.type!=='limited'||q.value!==200||!Number.isInteger(u.totalUsage)||u.totalUsage<0||u.totalUsage>=190)
+        failures.push('LIMIT');
+    }catch{failures.push('CHANNEL')}
+    try{await line('validate/push',{messages:[card(data)]})}catch{failures.push('FORMAT')}
+    if(failures.length)throw Error('CHECK '+failures.join(' '));
+    return;
+  }
   const quota=await line('quota'), used=await line('quota/consumption');
   if(quota.type!=='limited'||quota.value!==200||!Number.isInteger(used.totalUsage)||
     used.totalUsage<0||used.totalUsage>=190)throw Error('QUOTA');
@@ -50,7 +63,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   deliver({MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
     LINE_CHANNEL_ACCESS_TOKEN_HEALTH:process.env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH,
     LINE_TO_ID_HEALTH:process.env.LINE_TO_ID_HEALTH,SHEET_ID:process.env.SHEET_ID,
-    GOOGLE_CREDENTIALS_JSON:process.env.GOOGLE_CREDENTIALS_JSON}).catch(()=>{
-    console.error('Connection or validation failed');process.exitCode=1;
+    GOOGLE_CREDENTIALS_JSON:process.env.GOOGLE_CREDENTIALS_JSON}).catch(e=>{
+    console.error(/^(CONFIG|CHECK(?: (?:SHEETS|COLUMNS|LIMIT|CHANNEL|FORMAT)){1,3})$/.test(e.message)?e.message:'Connection or validation failed');process.exitCode=1;
   });
 }
