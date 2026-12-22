@@ -1,0 +1,37 @@
+name: Morning signal
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [check, test, daily]
+        default: check
+        required: true
+      at:
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: morning-private
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.repository == 'emi3588/morning-line-bot' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --test cloud-signal/test.mjs
+      - run: node cloud-signal/delivery.mjs
+        env:
+          MODE: ${{ inputs.mode }}
+          SCHEDULED_AT: ${{ inputs.at }}
+          ALLOWED_MODE: ${{ vars.SIGNAL_ALLOWED_MODE }}
+          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          LINE_CHANNEL_ACCESS_TOKEN_HEALTH: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_HEALTH }}
+          LINE_TO_ID_HEALTH: ${{ secrets.LINE_TO_ID_HEALTH }}

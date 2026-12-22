@@ -1,0 +1,56 @@
+import {createHash} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+import {card} from './card.mjs';
+import {fromSheets,dates} from './sheet.mjs';
+function lineClient(token) {
+  return async (path,body,key) => {
+    if (!token) throw Error('CHANNEL');
+    const res=await fetch('https://api.line.me/v2/bot/message/'+path,{
+      redirect:'error', method:body?'POST':'GET',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(key?{'X-Line-Retry-Key':key}:{})},
+      body:body?JSON.stringify(body):undefined
+    });
+    if (key && res.status===409 && res.headers.has('x-line-accepted-request-id')) return 'already-accepted';
+    if (res.status!==200) throw Error('LINE_'+res.status);
+    return body?'accepted':res.json();
+  };
+}
+function retryKey(day,to) {
+  // Stable for this recipient/day, including delayed runs and manual retries.
+  const hex=createHash('sha256').update('signal:'+day+':'+to).digest('hex');
+  return [hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-');
+}
+
+
+export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)){
+  const mode=env.MODE, to=env.LINE_TO_ID_HEALTH;
+  if(!['check','test','daily'].includes(mode)||!/^U[a-f0-9]{32}$/.test(to||'')||
+    !env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)throw Error('CONFIG');
+  if(mode!=='check'&&env.ALLOWED_MODE!==mode)throw Error('NOT_ENABLED');
+  if(mode==='daily'){
+    const at=Date.parse(env.SCHEDULED_AT);
+    if(!Number.isFinite(at)||at>now+5000||now-at>1800000||new Date(at).getUTCHours()!==22||
+       ![0,5].includes(new Date(at).getUTCMinutes()))throw Error('TIME');
+  }
+  const quota=await line('quota'), used=await line('quota/consumption');
+  if(quota.type!=='limited'||quota.value!==200||!Number.isInteger(used.totalUsage)||
+    used.totalUsage<0||used.totalUsage>=190)throw Error('QUOTA');
+  const data=await load(env,now);
+  const message=card(mode==='test'?dates(now):data);
+  if(mode==='test'){
+    message.contents.header.contents[0].text='テスト｜今日の健康信号';
+    message.altText='テスト｜今日の健康信号';
+  }
+  const messages=[message];
+  await line('validate/push',{messages});
+  if(mode==='check')return;
+  return line('push',{to,messages},retryKey(mode+':'+data.today,to));
+}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+  deliver({MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
+    LINE_CHANNEL_ACCESS_TOKEN_HEALTH:process.env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH,
+    LINE_TO_ID_HEALTH:process.env.LINE_TO_ID_HEALTH,SHEET_ID:process.env.SHEET_ID,
+    GOOGLE_CREDENTIALS_JSON:process.env.GOOGLE_CREDENTIALS_JSON}).catch(()=>{
+    console.error('Connection or validation failed');process.exitCode=1;
+  });
+}

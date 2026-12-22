@@ -1,0 +1,56 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import worker from './worker.mjs';
+import {readRows,dates} from './sheet.mjs';
+import {deliver} from './delivery.mjs';
+import {card} from './card.mjs';
+const now=Date.parse('2026-01-01T22:00:00Z');
+const head=['日付','連続','完了コース数','完了レッスン','週間','月間','累計'];
+const row=[46023,'31日',1,99,0,0,'1,234回'];
+const before=['2025/12/31',30,1,99,0,0,1230];
+const read=(...r)=>readRows([head,...r],now);
+test('旧配信の列、年越し、累計差分',()=>{
+  assert.deepEqual(read(row,before),{...dates(now),streak:31,lessons:4,total:1234});
+  assert.equal(read(row).lessons,null);
+  assert.equal(read(row,[...before.slice(0,6),1235]).lessons,null);
+  assert.equal(read(row,row).total,null);
+  assert.equal(read(['1/1',22]).streak,null);
+  assert.throws(()=>readRows([['別表']],now));
+});
+test('非公開・7項目・未取得',()=>{
+  assert.equal(worker.fetch,undefined);
+  const s=JSON.stringify(card(read()));
+  assert.equal(s.match(/未取得/g).length,7);assert.doesNotMatch(s,/https|image/);
+});
+test('送信前検査・テストは個人データなし・無料枠・再試行',async()=>{
+  const sent=[];let used=0;
+  const send=(mode,allowed=mode,delta=0)=>deliver({MODE:mode,ALLOWED_MODE:allowed,
+    SCHEDULED_AT:new Date(now+delta).toISOString(),LINE_TO_ID_HEALTH:'U'+'0'.repeat(32),
+    LINE_CHANNEL_ACCESS_TOKEN_HEALTH:'dummy'},now+delta,async()=>read(row,before),async(path,b,key)=>{
+    if(path==='quota')return {type:'limited',value:200};
+    if(path==='quota/consumption')return {totalUsage:used};
+    if(path==='push')sent.push({text:JSON.stringify(b),key});
+  });
+  await send('check');assert.equal(sent.length,0);
+  await assert.rejects(send('daily','off'));
+  await send('test');assert.doesNotMatch(sent[0].text,/1,234/);
+  await send('daily');await send('daily','daily',300000);
+  assert.match(sent[1].text,/1,234回/);
+  assert.equal(sent[1].key,sent[2].key);assert.notEqual(sent[1].key,sent[0].key);
+  used=190;await assert.rejects(send('daily'),/QUOTA/);
+});
+test('Workerは起動時刻以外の個人情報を渡さない',async()=>{
+  const realFetch=globalThis.fetch, realNow=Date.now;let calls=0;
+  try{
+    Date.now=()=>now;
+    globalThis.fetch=async(url,req)=>{
+      assert.equal(new URL(url).hostname,'api.github.com');
+      assert.deepEqual(JSON.parse(req.body),{ref:'main',inputs:{mode:'daily',at:new Date(now).toISOString()}});
+      calls++;return {ok:true};
+    };
+    const e={MODE:'daily',FREE_CONFIRMED:'yes',DISPATCH_TOKEN:'dummy'};
+    await worker.scheduled({scheduledTime:now},{...e,MODE:'off'});
+    await worker.scheduled({scheduledTime:now},e);
+    assert.equal(calls,1);
+  }finally{globalThis.fetch=realFetch;Date.now=realNow}
+});
