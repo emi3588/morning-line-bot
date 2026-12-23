@@ -53,7 +53,7 @@ export function card(data){
       box('vertical',[center('💊 健康度（全体）','sm',{color:'#006DA4'}),lamp(overall,72),
         center(note,'xxs',{color:muted,weight:'regular'})],{...panel,borderColor:({red:'#FAD5D5',green:'#BCEBDA',yellow:'#FBE6AC',gray:'#DCE2EA'})[overall]}),
       section('健康4項目の内訳'),row(cells.slice(0,2)),row(cells.slice(2)),
-      section('学習3項目'),row([study('ドリル\n連続日数',streak,'日'),
+      section('学習3項目'),row([study('ドリル\n連続日数',streak,'日🔥'),
         study('前日の\nレッスン数',lessons,'回'),study('累計\nレッスン数',total,'回')]),
       center('睡眠は起床日、歩数と学習は'+yesterday.slice(5).replace('-','/')+'分','xxs',{color:muted,weight:'regular'})
     ],{paddingAll:'12px',spacing:'sm',backgroundColor:sky})}};

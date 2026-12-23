@@ -9,7 +9,7 @@ function check([sleepScore,sleepDuration,bedtime,steps],colors){
   const rgb={g:'#10B981',y:'#FBBF24',r:'#EF4444',x:'#949EAC'};
   assert.deepEqual(cells.map(c=>c.contents[1].backgroundColor),[...colors].map(k=>rgb[k]));
   assert.equal(rows[0].contents[1].backgroundColor,rgb[[...'rygx'].find(k=>colors.includes(k))]);
-  assert.deepEqual(rows[5].contents.map(c=>c.contents[1].text),['8日','0回','98回']);
+  assert.deepEqual(rows[5].contents.map(c=>c.contents[1].text),['8日🔥','0回','98回']);
   for(const [i,c] of cells.entries())assert.equal(c.contents[2].text==='未取得',colors[i]==='x');
   assert.ok(Buffer.byteLength(JSON.stringify(card(data).contents))<30000);
 }
