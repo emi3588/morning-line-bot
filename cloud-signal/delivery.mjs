@@ -58,13 +58,14 @@ export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient
   const messages=[message];
   await line('validate/push',{messages});
   if(mode==='check')return;
-  return line('push',{to,messages},retryKey(mode+':'+data.today,to));
+  const scope=mode==='test'?'test:classic-seven':mode;
+  return line('push',{to,messages},retryKey(scope+':'+data.today,to));
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   deliver({MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
     LINE_CHANNEL_ACCESS_TOKEN_HEALTH:process.env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH,
     LINE_TO_ID_HEALTH:process.env.LINE_TO_ID_HEALTH,SHEET_ID:process.env.SHEET_ID,
-    GOOGLE_CREDENTIALS_JSON:process.env.GOOGLE_CREDENTIALS_JSON}).catch(e=>{
+    GOOGLE_CREDENTIALS_JSON:process.env.GOOGLE_CREDENTIALS_JSON}).then(status=>{if(status==='accepted'||status==='already-accepted')console.log('LINE '+status)}).catch(e=>{
     console.error(/^(CONFIG|CHECK(?: (?:SHEETS|COLUMNS|LIMIT|CHANNEL|FORMAT)){1,3})$/.test(e.message)?e.message:'Connection or validation failed');process.exitCode=1;
   });
 }

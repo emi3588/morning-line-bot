@@ -37,6 +37,10 @@ test('送信前検査・テストは個人データなし・無料枠・再試�
   await send('daily');await send('daily','daily',300000);
   assert.match(sent[1].text,/1,234回/);
   assert.equal(sent[1].key,sent[2].key);assert.notEqual(sent[1].key,sent[0].key);
+  assert.notEqual(sent[0].key,'5e4f9aac-cea0-491b-82f2-e021681a7291'); // previous design, dummy recipient
+  assert.equal(sent[1].key,'2343df4f-2e7c-499d-8bad-2c061ab2b36f');
+  await send('test');assert.equal(sent[0].key,sent[3].key);
+  assert.match(sent[0].text,/健康度（全体）/);assert.match(sent[0].text,/架空データ/);
   used=190;await assert.rejects(send('daily'),/QUOTA/);
 });
 test('Workerは起動時刻以外の個人情報を渡さない',async()=>{
