@@ -24,3 +24,22 @@ test('公式集計をそのまま表示。再実行で加算せず、通信失�
   await deliver(env,now,async()=>{throw Error('offline')},line);
   assert.match(sent[2].text,/3日🔥/);assert.equal(sent[2].text.match(/未取得/g).length,6);
 });
+test('実記録の確認は10分限定、同日の定期配信と重複しない',async()=>{
+  const at=new Date(now).toISOString();
+  const env={MODE:'verify',SCHEDULED_AT:at,ALLOWED_MODE:'verify:'+at,DRILL_BASE:'2025-12-31:1',
+    LINE_TO_ID_HEALTH:'U'+'0'.repeat(32),LINE_CHANNEL_ACCESS_TOKEN_HEALTH:'dummy'};
+  const sent=[];
+  const line=async(path,body,key)=>{
+    if(path==='push')sent.push({key,body});
+    return {type:'limited',value:200,totalUsage:0};
+  };
+  const load=async()=>parseSummary([good],now);
+  await assert.rejects(deliver({...env,ALLOWED_MODE:'daily'},now,load,line));
+  await assert.rejects(deliver(env,now+600001,load,line));
+  await assert.rejects(deliver(env,now,async()=>({}),line));
+  assert.equal(sent.length,0);
+  await deliver(env,now,load,line);
+  await deliver({...env,MODE:'daily',ALLOWED_MODE:'daily'},now,load,line);
+  assert.deepEqual(sent[0],sent[1]);
+  assert.match(JSON.stringify(sent[0].body),/3,456回/);
+});

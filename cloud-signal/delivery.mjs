@@ -25,9 +25,13 @@ function retryKey(day,to) {
 
 export async function deliver(env,now=Date.now(),load=officialSummary,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)){
   const mode=env.MODE, to=env.LINE_TO_ID_HEALTH;
-  if(!['check','test','daily'].includes(mode)||!/^U[a-f0-9]{32}$/.test(to||'')||
+  if(!['check','test','daily','verify'].includes(mode)||!/^U[a-f0-9]{32}$/.test(to||'')||
     !env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)throw Error('CONFIG');
-  if(mode!=='check'&&env.ALLOWED_MODE!==mode)throw Error('NOT_ENABLED');
+  if(mode==='verify'){
+    const age=now-Date.parse(env.SCHEDULED_AT);
+    if(!Number.isFinite(age)||age<0||age>600000||env.ALLOWED_MODE!=='verify:'+env.SCHEDULED_AT)
+      throw Error('NOT_ENABLED');
+  }else if(mode!=='check'&&env.ALLOWED_MODE!==mode)throw Error('NOT_ENABLED');
   if(mode==='daily'){
     const at=Date.parse(env.SCHEDULED_AT);
     if(!Number.isFinite(at)||at>now+5000||now-at>1800000||new Date(at).getUTCHours()!==22||
@@ -39,7 +43,7 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
     let record;
     try{record=await load(env,now)}
     catch(error){
-      if(mode==='check')throw error;
+      if(mode!=='daily')throw error;
       record={lessons:null,total:null};
     }
     return {...record,...dates(now),streak};
@@ -63,6 +67,8 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
     used.totalUsage<0||used.totalUsage>=190)throw Error('QUOTA');
   const data=mode==='test' ? {...dates(now),sleepScore:92,sleepDuration:'06:35',
     bedtime:'23:15',steps:null,streak:8,lessons:3,total:1200} : await current();
+  if(mode==='verify'&&[data.streak,data.lessons,data.total].some(n=>!Number.isSafeInteger(n)))
+    throw Error('CONFIG');
   const message=card(data);
   if(mode==='test'){
     message.contents.header.contents[0].contents[0].text='テスト｜架空データ・表示確認用';
@@ -71,7 +77,7 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
   const messages=[message];
   await line('validate/push',{messages});
   if(mode==='check')return;
-  const scope=mode==='test'?'test:classic-seven':mode;
+  const scope=mode==='test'?'test:classic-seven':'daily';
   return line('push',{to,messages},retryKey(scope+':'+data.today,to));
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){

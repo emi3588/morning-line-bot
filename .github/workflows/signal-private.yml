@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [check, test, daily]
+        options: [check, test, daily, verify]
         default: check
         required: true
       at:
