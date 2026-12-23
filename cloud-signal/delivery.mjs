@@ -52,8 +52,7 @@ export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient
     bedtime:'23:15',steps:null,streak:8,lessons:3,total:1200} : await load(env,now);
   const message=card(data);
   if(mode==='test'){
-    message.contents.header.contents[0].text='テスト｜今日の健康信号';
-    message.contents.header.contents[1].text='架空データ・表示確認用';
+    message.contents.header.contents[0].contents[0].text='テスト｜架空データ・表示確認用';
     message.altText='テスト｜今日の健康信号（架空データ）';
   }
   const messages=[message];
