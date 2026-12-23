@@ -24,15 +24,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --test cloud-signal/test.mjs
+      - run: npm ci --prefix cloud-signal --ignore-scripts --no-audit --no-fund
+      - run: node --test cloud-signal/test.mjs cloud-signal/*.test.mjs
       - run: node cloud-signal/delivery.mjs
         env:
           MODE: ${{ inputs.mode }}
           SCHEDULED_AT: ${{ inputs.at }}
           ALLOWED_MODE: ${{ vars.SIGNAL_ALLOWED_MODE }}
           DRILL_BASE: ${{ secrets.DRILL_BASE }}
-          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
-          SHEET_ID: ${{ secrets.SHEET_ID }}
+          DRILL_SUMMARY_URL: ${{ secrets.DRILL_SUMMARY_URL }}
           LINE_CHANNEL_ACCESS_TOKEN_HEALTH: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_HEALTH }}
           LINE_TO_ID_HEALTH: ${{ secrets.LINE_TO_ID_HEALTH }}

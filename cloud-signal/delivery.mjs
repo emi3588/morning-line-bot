@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {card} from './card.mjs';
-import {drillDays} from './sheet.mjs';
-import {fromSheets,dates} from './sheet.mjs';
+import {drillDays,dates} from './sheet.mjs';
+import {officialSummary} from './official.mjs';
 function lineClient(token) {
   return async (path,body,key) => {
     if (!token) throw Error('CHANNEL');
@@ -23,7 +23,7 @@ function retryKey(day,to) {
 }
 
 
-export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)){
+export async function deliver(env,now=Date.now(),load=officialSummary,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)){
   const mode=env.MODE, to=env.LINE_TO_ID_HEALTH;
   if(!['check','test','daily'].includes(mode)||!/^U[a-f0-9]{32}$/.test(to||'')||
     !env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)throw Error('CONFIG');
@@ -48,7 +48,7 @@ export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient
     if(drillDays(now,env.DRILL_BASE)===null)throw Error('CONFIG');
     const failures=[];
     let data=dates(now);
-    try{data=await current()}catch(e){failures.push(e.message==='SCHEMA'?'COLUMNS':'SHEETS')}
+    try{data=await current()}catch{failures.push('DRILL')}
     try{
       const q=await line('quota'),u=await line('quota/consumption');
       if(q.type!=='limited'||q.value!==200||!Number.isInteger(u.totalUsage)||u.totalUsage<0||u.totalUsage>=190)
@@ -77,8 +77,8 @@ export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   deliver({DRILL_BASE:process.env.DRILL_BASE,MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
     LINE_CHANNEL_ACCESS_TOKEN_HEALTH:process.env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH,
-    LINE_TO_ID_HEALTH:process.env.LINE_TO_ID_HEALTH,SHEET_ID:process.env.SHEET_ID,
-    GOOGLE_CREDENTIALS_JSON:process.env.GOOGLE_CREDENTIALS_JSON}).then(status=>{if(status==='accepted'||status==='already-accepted')console.log('LINE '+status)}).catch(e=>{
-    console.error(/^(CONFIG|CHECK(?: (?:SHEETS|COLUMNS|LIMIT|CHANNEL|FORMAT)){1,3})$/.test(e.message)?e.message:'Connection or validation failed');process.exitCode=1;
+    LINE_TO_ID_HEALTH:process.env.LINE_TO_ID_HEALTH,
+    DRILL_SUMMARY_URL:process.env.DRILL_SUMMARY_URL}).then(status=>{if(status==='accepted'||status==='already-accepted')console.log('LINE '+status)}).catch(e=>{
+    console.error(/^(CONFIG|CHECK(?: (?:DRILL|LIMIT|CHANNEL|FORMAT)){1,3})$/.test(e.message)?e.message:'Connection or validation failed');process.exitCode=1;
   });
 }
