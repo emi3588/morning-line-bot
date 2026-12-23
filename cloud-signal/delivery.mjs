@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {card} from './card.mjs';
+import {drillDays} from './sheet.mjs';
 import {fromSheets,dates} from './sheet.mjs';
 function lineClient(token) {
   return async (path,body,key) => {
@@ -32,10 +33,22 @@ export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient
     if(!Number.isFinite(at)||at>now+5000||now-at>1800000||new Date(at).getUTCHours()!==22||
        ![0,5].includes(new Date(at).getUTCMinutes()))throw Error('TIME');
   }
+
+  const current=async()=>{
+    const streak=drillDays(now,env.DRILL_BASE);
+    let record;
+    try{record=await load(env,now)}
+    catch(error){
+      if(mode==='check')throw error;
+      record={lessons:null,total:null};
+    }
+    return {...record,...dates(now),streak};
+  };
   if(mode==='check'){
+    if(drillDays(now,env.DRILL_BASE)===null)throw Error('CONFIG');
     const failures=[];
     let data=dates(now);
-    try{data=await load(env,now)}catch(e){failures.push(e.message==='SCHEMA'?'COLUMNS':'SHEETS')}
+    try{data=await current()}catch(e){failures.push(e.message==='SCHEMA'?'COLUMNS':'SHEETS')}
     try{
       const q=await line('quota'),u=await line('quota/consumption');
       if(q.type!=='limited'||q.value!==200||!Number.isInteger(u.totalUsage)||u.totalUsage<0||u.totalUsage>=190)
@@ -49,7 +62,7 @@ export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient
   if(quota.type!=='limited'||quota.value!==200||!Number.isInteger(used.totalUsage)||
     used.totalUsage<0||used.totalUsage>=190)throw Error('QUOTA');
   const data=mode==='test' ? {...dates(now),sleepScore:92,sleepDuration:'06:35',
-    bedtime:'23:15',steps:null,streak:8,lessons:3,total:1200} : await load(env,now);
+    bedtime:'23:15',steps:null,streak:8,lessons:3,total:1200} : await current();
   const message=card(data);
   if(mode==='test'){
     message.contents.header.contents[0].contents[0].text='テスト｜架空データ・表示確認用';
@@ -62,7 +75,7 @@ export async function deliver(env,now=Date.now(),load=fromSheets,line=lineClient
   return line('push',{to,messages},retryKey(scope+':'+data.today,to));
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  deliver({MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
+  deliver({DRILL_BASE:process.env.DRILL_BASE,MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
     LINE_CHANNEL_ACCESS_TOKEN_HEALTH:process.env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH,
     LINE_TO_ID_HEALTH:process.env.LINE_TO_ID_HEALTH,SHEET_ID:process.env.SHEET_ID,
     GOOGLE_CREDENTIALS_JSON:process.env.GOOGLE_CREDENTIALS_JSON}).then(status=>{if(status==='accepted'||status==='already-accepted')console.log('LINE '+status)}).catch(e=>{

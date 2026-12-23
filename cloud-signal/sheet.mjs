@@ -3,6 +3,15 @@ const iso=t=>new Date(t).toISOString().slice(0,10);
 export function dates(time){
   return {today:iso(time+32400000),yesterday:iso(time-54000000)};
 }
+// One-time private setting: YYYY-MM-DD:count. Compare calendar dates, not run times.
+export function drillDays(time,base){
+  const match=/^(\d{4}-\d{2}-\d{2}):([1-9]\d{0,7})$/.exec(base??'');
+  if(!match)return null;
+  const start=Date.parse(match[1]);
+  if(!Number.isFinite(start)||iso(start)!==match[1])return null;
+  const days=(Date.parse(dates(time).today)-start)/86400000;
+  return days<0?null:Number(match[2])+days;
+}
 function day(value){
   if(typeof value==='number' && value>=36526 && value<73051)
     return iso((Math.floor(value)-25569)*86400000);
@@ -36,7 +45,7 @@ export function readRows(rows,time){
   const total=count(row?.[6]),before=count(prior?.[6]);
   // D is a completion snapshot. A daily count requires two consecutive totals.
   const lessons=total!==null && before!==null && total>=before?total-before:null;
-  return {today,yesterday,streak:count(row?.[1]),total,lessons};
+  return {today,yesterday,streak:null,total,lessons};
 }
 export async function fromSheets(env,time){
   const {google}=await import('googleapis');

@@ -55,6 +55,6 @@ export function card(data){
       section('健康4項目の内訳'),row(cells.slice(0,2)),row(cells.slice(2)),
       section('学習3項目'),row([study('ドリル\n連続日数',streak,'日🔥'),
         study('前日の\nレッスン数',lessons,'回'),study('累計\nレッスン数',total,'回')]),
-      center('睡眠は起床日、歩数と学習は'+yesterday.slice(5).replace('-','/')+'分','xxs',{color:muted,weight:'regular'})
+      center('睡眠・連続は当日、歩数・レッスンは'+yesterday.slice(5).replace('-','/')+'分','xxs',{color:muted,weight:'regular'})
     ],{paddingAll:'12px',spacing:'sm',backgroundColor:sky})}};
 }

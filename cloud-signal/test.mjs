@@ -1,16 +1,25 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './worker.mjs';
-import {readRows,dates} from './sheet.mjs';
+import {readRows,dates,drillDays} from './sheet.mjs';
 import {deliver} from './delivery.mjs';
 import {card} from './card.mjs';
 const now=Date.parse('2026-01-01T22:00:00Z');
 const head=['日付','連続','完了コース数','完了レッスン','週間','月間','累計'];
 const row=[46023,'31日',1,99,0,0,'1,234回'];
 const before=['2025/12/31',30,1,99,0,0,1230];
+test('基準値とJST日付だけで加算する',()=>{
+  const base='2024-02-28:10';
+  const at=Date.parse('2024-02-28T15:00:00Z');
+  assert.equal(drillDays(at-1,base),10);
+  assert.equal(drillDays(at,base),11);
+  assert.equal(drillDays(at+86400000,base),12);
+  assert.equal(drillDays(now,'2025-12-31:1'),3);
+  for(const v of [undefined,'2026-02-30:1','2026-01-03:1','2026-01-01:0'])assert.equal(drillDays(now,v),null);
+});
 const read=(...r)=>readRows([head,...r],now);
 test('旧配信の列、年越し、累計差分',()=>{
-  assert.deepEqual(read(row,before),{...dates(now),streak:31,lessons:4,total:1234});
+  assert.deepEqual(read(row,before),{...dates(now),streak:null,lessons:4,total:1234});
   assert.equal(read(row).lessons,null);
   assert.equal(read(row,[...before.slice(0,6),1235]).lessons,null);
   assert.equal(read(row,row).total,null);
@@ -24,7 +33,7 @@ test('非公開・7項目・未取得',()=>{
 });
 test('送信前検査・テストは個人データなし・無料枠・再試行',async()=>{
   const sent=[];let used=0;
-  const send=(mode,allowed=mode,delta=0)=>deliver({MODE:mode,ALLOWED_MODE:allowed,
+  const send=(mode,allowed=mode,delta=0)=>deliver({DRILL_BASE:'2025-12-31:1',MODE:mode,ALLOWED_MODE:allowed,
     SCHEDULED_AT:new Date(now+delta).toISOString(),LINE_TO_ID_HEALTH:'U'+'0'.repeat(32),
     LINE_CHANNEL_ACCESS_TOKEN_HEALTH:'dummy'},now+delta,async()=>read(row,before),async(path,b,key)=>{
     if(path==='quota')return {type:'limited',value:200};
@@ -36,6 +45,7 @@ test('送信前検査・テストは個人データなし・無料枠・再試�
   await send('test');assert.doesNotMatch(sent[0].text,/1,234/);
   await send('daily');await send('daily','daily',300000);
   assert.match(sent[1].text,/1,234回/);
+  assert.match(sent[1].text,/3日🔥/);
   assert.equal(sent[1].key,sent[2].key);assert.notEqual(sent[1].key,sent[0].key);
   assert.notEqual(sent[0].key,'5e4f9aac-cea0-491b-82f2-e021681a7291'); // previous design, dummy recipient
   assert.equal(sent[1].key,'2343df4f-2e7c-499d-8bad-2c061ab2b36f');
