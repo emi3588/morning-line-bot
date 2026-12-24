@@ -62,9 +62,40 @@ test('Workerは起動時刻以外の個人情報を渡さない',async()=>{
       assert.deepEqual(JSON.parse(req.body),{ref:'main',inputs:{mode:'daily',at:new Date(now).toISOString()}});
       calls++;return {ok:true};
     };
-    const e={MODE:'daily',FREE_CONFIRMED:'yes',DISPATCH_TOKEN:'dummy'};
+    const e={MODE:'daily',FREE_CONFIRMED:'yes',DISPATCH_TOKEN:'github_'+'pat_dummy'};
     await worker.scheduled({scheduledTime:now},{...e,MODE:'off'});
     await worker.scheduled({scheduledTime:now},e);
     assert.equal(calls,1);
   }finally{globalThis.fetch=realFetch;Date.now=realNow}
+});
+test('朝の再試行、臨時枠の年・分の制限、非公開の失敗分類',async t=>{
+  const slot='2026-01-02T01:22:00.000Z';
+  const env={MODE:'daily',FREE_CONFIRMED:'yes',DISPATCH_TOKEN:'github_'+'pat_fake',VERIFY_AT:slot};
+  const modes=[];
+  let status=204;
+  t.mock.method(globalThis,'fetch',async(_,req)=>{
+    const {inputs}=JSON.parse(req.body);
+    modes.push(inputs.mode);
+    if(inputs.mode==='verify')assert.equal(inputs.at,slot);
+    return status===204?new Response(null,{status}):Response.json({message:'Bad credentials'},{status});
+  });
+  let scheduledTime=now;
+  t.mock.method(Date,'now',()=>scheduledTime);
+  const run=ms=>worker.scheduled({scheduledTime:scheduledTime=ms},env);
+  for(const offset of [0,5,6])await run(now+offset*60000);
+  await run(Date.parse(slot)+12000);
+  await run(Date.parse(slot)+60000);
+  await run(Date.parse(slot.replace('2026','2027')));
+  assert.deepEqual(modes,['daily','daily','verify']);
+  status=401;
+  await assert.rejects(run(now),/DISPATCH_401_AUTH/);
+});
+test('互換日を維持し転送先に認証情報を渡さない',async t=>{
+  t.mock.method(Date,'now',()=>now);
+  const calls=t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(options.redirect,'manual');
+    return Response.redirect('https://example.invalid/');
+  });
+  await assert.rejects(worker.scheduled({scheduledTime:now},{MODE:'daily',FREE_CONFIRMED:'yes',DISPATCH_TOKEN:'github_'+'pat_dummy'}),/DISPATCH_REDIRECT/);
+  assert.equal(calls.mock.callCount(),1);
 });
