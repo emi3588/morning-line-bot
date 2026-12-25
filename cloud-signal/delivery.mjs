@@ -77,7 +77,12 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
   if(update&&!completeHealth(data))return;
   if(mode==='verify'&&[data.streak,data.lessons,data.total].some(n=>!Number.isSafeInteger(n)))
     throw Error('CONFIG');
+  if(mode==='verify'&&!completeHealth(data))throw Error('HEALTH');
   const message=card(data);
+  if(mode==='verify'){
+    message.contents.header.contents[0].contents[0].text='確認｜今日の健康信号';
+    message.altText='確認｜今日の健康信号';
+  }
   if(update){
     message.contents.header.contents[0].contents[0].text='補足｜今日の健康信号';
     message.altText='補足｜今日の健康信号';
@@ -90,10 +95,16 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
   await line('validate/push',{messages});
   if(mode==='check')return;
   if(update&&new Date(now+(Date.now()-started)+32400000).getUTCHours()>=12)return;
-  const scope=update?'supplement':mode==='test'?'test:classic-seven':'daily';
+  if(mode==='verify'){
+    const finalTime=now+Date.now()-started;
+    if(finalTime-Date.parse(env.SCHEDULED_AT)>600000||dates(finalTime).today!==data.today)
+      throw Error('TIME');
+  }
+  const scope=(update||mode==='verify')?'supplement':mode==='test'?'test:classic-seven':'daily';
   const status=await line('push',{to,messages},retryKey(scope+':'+data.today,to));
-  if(update){
+  if(update||mode==='verify'){
     if(status==='accepted'||status==='already-accepted')await state(env,'done');
+    if(mode==='verify')return status;
     return; // Never publish readiness in workflow logs.
   }
   if(mode==='daily'&&status==='accepted'&&!completeHealth(data))await state(env,'wait');

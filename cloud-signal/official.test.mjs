@@ -24,7 +24,7 @@ test('公式集計をそのまま表示。再実行で加算せず、通信失�
   await deliver(env,now,async()=>{throw Error('offline')},line);
   assert.match(sent[2].text,/3日🔥/);assert.equal(sent[2].text.match(/未取得/g).length,6);
 });
-test('実記録の確認は10分限定、同日の定期配信と重複しない',async()=>{
+test('本人の確認は4項目がそろった時だけ10分限定、朝便と別で補足と共通の再送防止',async()=>{
   const at=new Date(now).toISOString();
   const env={MODE:'verify',SCHEDULED_AT:at,ALLOWED_MODE:'verify:'+at,DRILL_BASE:'2025-12-31:1',
     LINE_TO_ID_HEALTH:'U'+'0'.repeat(32),LINE_CHANNEL_ACCESS_TOKEN_HEALTH:'dummy'};
@@ -33,13 +33,27 @@ test('実記録の確認は10分限定、同日の定期配信と重複しない
     if(path==='push')sent.push({key,body});
     return {type:'limited',value:200,totalUsage:0};
   };
-  const load=async()=>parseSummary([good],now);
+  const full={...parseSummary([good],now),sleepScore:80,bedtime:'23:00',sleepDuration:'07:00',steps:0};
+  const load=async()=>full;
+  const state=async()=>true;
+  for(const field of Object.keys(full)){
+    await assert.rejects(deliver(env,now,async()=>({...full,[field]:null}),line,state));
+  }
+  await assert.rejects(deliver(env,now,load,async()=>({type:'limited',value:200,totalUsage:190}),state));
   await assert.rejects(deliver({...env,ALLOWED_MODE:'daily'},now,load,line));
   await assert.rejects(deliver(env,now+600001,load,line));
   await assert.rejects(deliver(env,now,async()=>({}),line));
   assert.equal(sent.length,0);
-  await deliver(env,now,load,line);
+  await deliver(env,now,load,line,state);
   await deliver({...env,MODE:'daily',ALLOWED_MODE:'daily'},now,load,line);
-  assert.deepEqual(sent[0],sent[1]);
+  assert.notEqual(sent[0].key,sent[1].key);
+  const pm=now+8*3600000;
+  const stamp=new Date(pm).toISOString();
+  await deliver({...env,SCHEDULED_AT:stamp,ALLOWED_MODE:'verify:'+stamp},pm,load,line,state);
+  assert.equal(sent[0].key,sent[2].key);
+  const late=now+1800000;
+  await deliver({...env,MODE:'daily',ALLOWED_MODE:'daily',SCHEDULED_AT:new Date(late).toISOString()},late,load,line,state);
+  assert.equal(sent[0].key,sent[3].key);
+  assert.match(sent[0].body.messages[0].altText,/確認/);
   assert.match(JSON.stringify(sent[0].body),/3,456回/);
 });
