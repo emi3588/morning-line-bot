@@ -34,3 +34,7 @@ test('どちらかの取得が失敗しても他方を残し、診断では失�
   assert.equal((await combineSources('daily',fail(),read())).sleepScore,81);
   await assert.rejects(combineSources('check',study,fail()),/HEALTH/);
 });
+test('4ペインの歩数保存範囲と一致する',()=>{
+  assert.equal(read({steps:200000}).steps,200000);
+  for(const steps of [-1,200001,1.5,'0',null])assert.equal(read({steps}).steps,null);
+});

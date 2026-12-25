@@ -9,7 +9,7 @@ export function parseHealth(rows,time){
   const integer=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max?n:null;
   const hhmm=s=>typeof s==='string'&&clock.test(s)?s:null;
   return {sleepScore:integer(score,100),sleepDuration:duration==='00:00'?null:hhmm(duration),
-    bedtime:hhmm(bedtime),steps:integer(steps,99999999)};
+    bedtime:hhmm(bedtime),steps:integer(steps,200000)};
 }
 
 // A missing field is normal. A failed query must be visible without logging personal data.
