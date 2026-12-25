@@ -1,9 +1,13 @@
 // No public route. Only the scheduled time crosses this boundary.
+export function updateSlot(date){
+  const h=date.getUTCHours(),m=date.getUTCMinutes();
+  return (h===22&&m===30)||((h===23||h<=2)&&(m===0||m===30))||(h===2&&m===55);
+}
 export default {
   async scheduled(event,env){
     const at=new Date(event.scheduledTime);
     const age=Date.now()-at.getTime();
-    const scheduled=at.getUTCHours()===22 && [0,5].includes(at.getUTCMinutes());
+    const scheduled=(at.getUTCHours()===22 && [0,5].includes(at.getUTCMinutes()))||updateSlot(at);
     const minute=new Date(Math.floor(at.getTime()/60000)*60000).toISOString();
     const mode=scheduled?'daily':minute===env.VERIFY_AT?'verify':minute===env.CHECK_AT?'check':null;
     if(!mode||env.MODE!=='daily'||env.FREE_CONFIRMED!=='yes'||age>600000||age< -5000)return;

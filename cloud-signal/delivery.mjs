@@ -22,8 +22,9 @@ function retryKey(day,to) {
   return [hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-');
 }
 
-
-export async function deliver(env,now=Date.now(),load=officialSummary,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)){
+import {completeHealth,notice} from './supplement.mjs';
+import {updateSlot} from './worker.mjs';
+export async function deliver(env,now=Date.now(),load=officialSummary,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH),state=notice){
   const mode=env.MODE, to=env.LINE_TO_ID_HEALTH;
   if(!['check','test','daily','verify'].includes(mode)||!/^U[a-f0-9]{32}$/.test(to||'')||
     !env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)throw Error('CONFIG');
@@ -32,10 +33,15 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
     if(!Number.isFinite(age)||age<0||age>600000||env.ALLOWED_MODE!=='verify:'+env.SCHEDULED_AT)
       throw Error('NOT_ENABLED');
   }else if(mode!=='check'&&env.ALLOWED_MODE!==mode)throw Error('NOT_ENABLED');
+  const started=Date.now();
+  let update=false;
   if(mode==='daily'){
     const at=Date.parse(env.SCHEDULED_AT);
-    if(!Number.isFinite(at)||at>now+5000||now-at>1800000||new Date(at).getUTCHours()!==22||
-       ![0,5].includes(new Date(at).getUTCMinutes()))throw Error('TIME');
+    update=updateSlot(new Date(at));
+    const regular=new Date(at).getUTCHours()===22&&[0,5].includes(new Date(at).getUTCMinutes());
+    const beforeNoon=new Date(now+32400000).getUTCHours()<12;
+    if(!Number.isFinite(at)||at>now+5000||now-at>1800000||(!regular&&!update))throw Error('TIME');
+    if(update&&(!beforeNoon||!await state(env,'read')))return;
   }
 
   const current=async()=>{
@@ -53,6 +59,7 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
     const failures=[];
     let data=dates(now);
     try{data=await current()}catch{failures.push('DRILL')}
+    if(env.DRILL_SUMMARY_URL)await state(env,'read');
     try{
       const q=await line('quota'),u=await line('quota/consumption');
       if(q.type!=='limited'||q.value!==200||!Number.isInteger(u.totalUsage)||u.totalUsage<0||u.totalUsage>=190)
@@ -67,9 +74,14 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
     used.totalUsage<0||used.totalUsage>=190)throw Error('QUOTA');
   const data=mode==='test' ? {...dates(now),sleepScore:92,sleepDuration:'06:35',
     bedtime:'23:15',steps:null,streak:8,lessons:3,total:1200} : await current();
+  if(update&&!completeHealth(data))return;
   if(mode==='verify'&&[data.streak,data.lessons,data.total].some(n=>!Number.isSafeInteger(n)))
     throw Error('CONFIG');
   const message=card(data);
+  if(update){
+    message.contents.header.contents[0].contents[0].text='補足｜今日の健康信号';
+    message.altText='補足｜今日の健康信号';
+  }
   if(mode==='test'){
     message.contents.header.contents[0].contents[0].text='テスト｜架空データ・表示確認用';
     message.altText='テスト｜今日の健康信号（架空データ）';
@@ -77,8 +89,15 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
   const messages=[message];
   await line('validate/push',{messages});
   if(mode==='check')return;
-  const scope=mode==='test'?'test:classic-seven':'daily';
-  return line('push',{to,messages},retryKey(scope+':'+data.today,to));
+  if(update&&new Date(now+(Date.now()-started)+32400000).getUTCHours()>=12)return;
+  const scope=update?'supplement':mode==='test'?'test:classic-seven':'daily';
+  const status=await line('push',{to,messages},retryKey(scope+':'+data.today,to));
+  if(update){
+    if(status==='accepted'||status==='already-accepted')await state(env,'done');
+    return; // Never publish readiness in workflow logs.
+  }
+  if(mode==='daily'&&status==='accepted'&&!completeHealth(data))await state(env,'wait');
+  return status;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   deliver({DRILL_BASE:process.env.DRILL_BASE,MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
