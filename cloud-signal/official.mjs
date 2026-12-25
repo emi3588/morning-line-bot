@@ -11,9 +11,13 @@ export function parseSummary(rows,time){
 
 export async function officialSummary(env,time){
   if(!env.DRILL_SUMMARY_URL)throw Error('CONFIG');
-  const sql=neon(env.DRILL_SUMMARY_URL,{fetchOptions:{signal:AbortSignal.timeout(15000),redirect:'error'}});
-  const [rows]=await sql.transaction([
-    sql`SELECT day, lessons, total FROM morning_card.summary`
-  ],{readOnly:true});
-  return parseSummary(rows,time);
+  const {parseHealth,combineSources}=await import('./health.mjs');
+  const read=async(query,parse)=>{
+    const sql=neon(env.DRILL_SUMMARY_URL,{fetchOptions:{signal:AbortSignal.timeout(15000),redirect:'error'}});
+    const [rows]=await sql.transaction([query(sql)],{readOnly:true});
+    return parse(rows,time);
+  };
+  return combineSources(env.MODE,
+    read(sql=>sql`SELECT day, lessons, total FROM morning_card.summary`,parseSummary),
+    read(sql=>sql`SELECT wake_day, step_day, score, duration, bedtime, steps FROM morning_card.health`,parseHealth));
 }
