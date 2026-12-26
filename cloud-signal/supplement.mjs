@@ -7,10 +7,22 @@ export function completeHealth(data){
     !/^0?0:00$/.test(data.sleepDuration);
 }
 
-export async function notice(env,action){
+export async function notice(env,action,day){
   if(!env.DRILL_SUMMARY_URL)throw Error('CONFIG');
   const sql=neon(env.DRILL_SUMMARY_URL,{fetchOptions:{signal:AbortSignal.timeout(12000),redirect:'error'}});
-  const [row]=await sql`SELECT morning_card.notice(${action}::text) AS pending`;
+  // Keep the reader's default read-only. Only the bounded notice function can write.
+  let row;
+  try{
+    if(action==='read'){
+      [row]=await sql`SELECT morning_card.notice('read') AS pending`;
+    }else{
+      const [,rows]=await sql.transaction([
+        sql`SET TRANSACTION READ WRITE`,
+        sql`SELECT morning_card.notice_delivery(${action}::text,${day}::date) AS pending`
+      ]);
+      [row]=rows;
+    }
+  }catch{throw Error(action==='read'?'NOTICE_READ':'NOTICE_WRITE')}
   if(typeof row?.pending!=='boolean')throw Error('NOTICE');
   return row.pending;
 }

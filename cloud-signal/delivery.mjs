@@ -41,7 +41,7 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
     const regular=new Date(at).getUTCHours()===22&&[0,5].includes(new Date(at).getUTCMinutes());
     const beforeNoon=new Date(now+32400000).getUTCHours()<12;
     if(!Number.isFinite(at)||at>now+5000||now-at>1800000||(!regular&&!update))throw Error('TIME');
-    if(update&&(!beforeNoon||!await state(env,'read')))return;
+    if(update&&(!beforeNoon||!await state(env,'read',dates(now).today)))return;
   }
 
   const current=async()=>{
@@ -59,7 +59,7 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
     const failures=[];
     let data=dates(now);
     try{data=await current()}catch{failures.push('DRILL')}
-    if(env.DRILL_SUMMARY_URL)await state(env,'read');
+    if(env.DRILL_SUMMARY_URL)await state(env,'read',data.today);
     try{
       const q=await line('quota'),u=await line('quota/consumption');
       if(q.type!=='limited'||q.value!==200||!Number.isInteger(u.totalUsage)||u.totalUsage<0||u.totalUsage>=190)
@@ -101,13 +101,29 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
       throw Error('TIME');
   }
   const scope=(update||mode==='verify')?'supplement':mode==='test'?'test:classic-seven':'daily';
+  const morning=mode==='daily'&&!update;
+  const missing=!completeHealth(data);
+  let prior;
+  if(morning){
+    // Never suppress the regular drill card on a database outage.
+    try{prior=await state(env,missing?'stage_missing':'stage_full',data.today)}
+    catch{if(env.DRILL_SUMMARY_URL)console.warn('NOTICE_STAGE_FAILED')}
+  }
   const status=await line('push',{to,messages},retryKey(scope+':'+data.today,to));
   if(update||mode==='verify'){
-    if(status==='accepted'||status==='already-accepted')await state(env,'done');
+    if(status==='accepted'||status==='already-accepted')await state(env,'done',data.today);
     if(mode==='verify')return status;
     return; // Never publish readiness in workflow logs.
   }
-  if(mode==='daily'&&status==='accepted'&&!completeHealth(data))await state(env,'wait');
+  if(morning&&status==='accepted')await state(env,missing?'wait':'full',data.today);
+  if(morning&&status==='already-accepted'){
+    // A retry's payload may differ. Never infer the original from a new snapshot.
+    if(prior!==true){
+      if(prior===false)await state(env,'full',data.today);
+      throw Error('NOTICE_UNKNOWN');
+    }
+    await state(env,'recover',data.today);
+  }
   return status;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
@@ -115,6 +131,6 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     LINE_CHANNEL_ACCESS_TOKEN_HEALTH:process.env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH,
     LINE_TO_ID_HEALTH:process.env.LINE_TO_ID_HEALTH,
     DRILL_SUMMARY_URL:process.env.DRILL_SUMMARY_URL}).then(status=>{if(status==='accepted'||status==='already-accepted')console.log('LINE '+status)}).catch(e=>{
-    console.error(/^(CONFIG|CHECK(?: (?:DRILL|LIMIT|CHANNEL|FORMAT)){1,3})$/.test(e.message)?e.message:'Connection or validation failed');process.exitCode=1;
+    console.error(/^(CONFIG|NOTICE(?:_UNKNOWN|_READ|_WRITE)?|CHECK(?: (?:DRILL|LIMIT|CHANNEL|FORMAT)){1,3})$/.test(e.message)?e.message:'Connection or validation failed');process.exitCode=1;
   });
 }
