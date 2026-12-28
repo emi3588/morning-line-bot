@@ -1,8 +1,9 @@
 import {neon} from '@neondatabase/serverless';
 
+// The three automatic items. The sleep score is typed in by hand, so a missing
+// score never holds back or repeats a delivery; the card shows it as not taken.
 export function completeHealth(data){
-  return Number.isInteger(data.sleepScore)&&data.sleepScore>=0&&data.sleepScore<=100&&
-    Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000&&
+  return Number.isInteger(data.steps)&&data.steps>=0&&data.steps<=200000&&
     [data.sleepDuration,data.bedtime].every(s=>typeof s==='string'&&/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(s))&&
     !/^0?0:00$/.test(data.sleepDuration);
 }

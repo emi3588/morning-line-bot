@@ -24,7 +24,7 @@ test('公式集計をそのまま表示。再実行で加算せず、通信失�
   await deliver(env,now,async()=>{throw Error('offline')},line);
   assert.match(sent[2].text,/3日🔥/);assert.equal(sent[2].text.match(/未取得/g).length,6);
 });
-test('本人の確認は4項目がそろった時だけ10分限定、朝便と別で補足と共通の再送防止',async()=>{
+test('本人の確認は健康3項目と学習3項目がそろった時だけ10分限定、朝便と別で補足と共通の再送防止',async()=>{
   const at=new Date(now).toISOString();
   const env={MODE:'verify',SCHEDULED_AT:at,ALLOWED_MODE:'verify:'+at,DRILL_BASE:'2025-12-31:1',
     LINE_TO_ID_HEALTH:'U'+'0'.repeat(32),LINE_CHANNEL_ACCESS_TOKEN_HEALTH:'dummy'};
@@ -36,7 +36,7 @@ test('本人の確認は4項目がそろった時だけ10分限定、朝便と�
   const full={...parseSummary([good],now),sleepScore:80,bedtime:'23:00',sleepDuration:'07:00',steps:0};
   const load=async()=>full;
   const state=async()=>true;
-  for(const field of Object.keys(full)){
+  for(const field of Object.keys(full).filter(k=>k!=='sleepScore')){
     await assert.rejects(deliver(env,now,async()=>({...full,[field]:null}),line,state));
   }
   await assert.rejects(deliver(env,now,load,async()=>({type:'limited',value:200,totalUsage:190}),state));
@@ -56,4 +56,8 @@ test('本人の確認は4項目がそろった時だけ10分限定、朝便と�
   assert.equal(sent[0].key,sent[3].key);
   assert.match(sent[0].body.messages[0].altText,/確認/);
   assert.match(JSON.stringify(sent[0].body),/3,456回/);
+  // The hand-typed score is optional: its tile stays, marked as not taken.
+  await deliver(env,now,async()=>({...full,sleepScore:null}),line,state);
+  const text=JSON.stringify(sent[4].body);
+  assert.match(text,/睡眠スコア/);assert.match(text,/未取得/);assert.match(text,/3\/4項目で判定/);assert.match(text,/07:00/);
 });

@@ -46,7 +46,7 @@ test('朝に全項目があれば補足なし。送信記録なしでも送ら�
   await x.run(0,all);await x.run(5);await x.run(60,all);
   assert.equal(x.accepted.length,1);
 });
-test('朝の欠測後に4項目がそろえば1通だけ補足。0歩は有効',async()=>{
+test('朝の欠測後に自動3項目がそろえば1通だけ補足。0歩は有効',async()=>{
   const x=setup();
   await x.run(0);await x.run(5,all);await x.run(30,{...all,steps:null});
   assert.equal(x.accepted.length,1);
@@ -54,6 +54,16 @@ test('朝の欠測後に4項目がそろえば1通だけ補足。0歩は有効',
   assert.equal(x.accepted.length,2);
   assert.match(x.accepted[1].altText,/補足/);
   assert.equal(x.pending(),false);
+});
+test('睡眠スコアの未取得は配信を止めず、後から入っても重ねて送らない',async()=>{
+  const none={...all,sleepScore:null};
+  const x=setup();
+  await x.run(0,none);await x.run(5,none);await x.run(30,all);
+  assert.equal(x.accepted.length,1);assert.equal(x.pending(),false);
+  assert.match(JSON.stringify(x.accepted[0]),/睡眠スコア.*未取得/);
+  const y=setup();
+  await y.run(0,{...none,steps:null});await y.run(5);await y.run(30,none);await y.run(60,all);
+  assert.equal(y.accepted.length,2);assert.match(y.accepted[1].altText,/補足/);
 });
 test('補足の応答喪失と正午境界',async()=>{
   const x=setup();
