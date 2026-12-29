@@ -32,7 +32,7 @@ function setup(){
     return 'accepted';
   };
   const run=(min,fields={},delay=0)=>deliver({
-    MODE:'daily',ALLOWED_MODE:'daily',DRILL_BASE:'2025-12-31:1',
+    MODE:'daily',ALLOWED_MODE:'daily',
     SCHEDULED_AT:new Date(base+min*60000).toISOString(),
     LINE_TO_ID_HEALTH:'U'+'0'.repeat(32),LINE_CHANNEL_ACCESS_TOKEN_HEALTH:'dummy'
   },base+(min+delay)*60000,async()=>({lessons:1,total:2,...fields}),line,state);

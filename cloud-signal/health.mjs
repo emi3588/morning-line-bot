@@ -20,5 +20,5 @@ export async function combineSources(mode,study,health){
     if(a.status==='rejected')console.warn('DRILL_READ_FAILED');
     if(b.status==='rejected')console.warn('HEALTH_READ_FAILED');
   }
-  return {...(a.value??{total:null,lessons:null}),...b.value};
+  return {...(a.value??{streak:null,total:null,lessons:null}),...b.value};
 }

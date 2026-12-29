@@ -31,7 +31,8 @@ jobs:
           MODE: ${{ inputs.mode }}
           SCHEDULED_AT: ${{ inputs.at }}
           ALLOWED_MODE: ${{ vars.SIGNAL_ALLOWED_MODE }}
-          DRILL_BASE: ${{ secrets.DRILL_BASE }}
           DRILL_SUMMARY_URL: ${{ secrets.DRILL_SUMMARY_URL }}
+          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
           LINE_CHANNEL_ACCESS_TOKEN_HEALTH: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN_HEALTH }}
           LINE_TO_ID_HEALTH: ${{ secrets.LINE_TO_ID_HEALTH }}

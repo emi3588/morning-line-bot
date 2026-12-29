@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {card} from './card.mjs';
-import {drillDays,dates} from './sheet.mjs';
-import {officialSummary} from './official.mjs';
+import {dates} from './sheet.mjs';
+import {morningRecord} from './morning.mjs';
 function lineClient(token) {
   return async (path,body,key) => {
     if (!token) throw Error('CHANNEL');
@@ -24,7 +24,7 @@ function retryKey(day,to) {
 
 import {completeHealth,notice} from './supplement.mjs';
 import {updateSlot} from './worker.mjs';
-export async function deliver(env,now=Date.now(),load=officialSummary,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH),state=notice){
+export async function deliver(env,now=Date.now(),load=morningRecord,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH),state=notice){
   const mode=env.MODE, to=env.LINE_TO_ID_HEALTH;
   if(!['check','test','daily','verify'].includes(mode)||!/^U[a-f0-9]{32}$/.test(to||'')||
     !env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)throw Error('CONFIG');
@@ -45,17 +45,15 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
   }
 
   const current=async()=>{
-    const streak=drillDays(now,env.DRILL_BASE);
     let record;
     try{record=await load(env,now)}
     catch(error){
       if(mode!=='daily')throw error;
-      record={lessons:null,total:null};
+      record={streak:null,lessons:null,total:null};
     }
-    return {...record,...dates(now),streak};
+    return {...record,...dates(now)};
   };
   if(mode==='check'){
-    if(drillDays(now,env.DRILL_BASE)===null)throw Error('CONFIG');
     const failures=[];
     let data=dates(now);
     try{data=await current()}catch{failures.push('DRILL')}
@@ -127,9 +125,10 @@ export async function deliver(env,now=Date.now(),load=officialSummary,line=lineC
   return status;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  deliver({DRILL_BASE:process.env.DRILL_BASE,MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
+  deliver({MODE:process.env.MODE,ALLOWED_MODE:process.env.ALLOWED_MODE,SCHEDULED_AT:process.env.SCHEDULED_AT,
     LINE_CHANNEL_ACCESS_TOKEN_HEALTH:process.env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH,
     LINE_TO_ID_HEALTH:process.env.LINE_TO_ID_HEALTH,
+    GOOGLE_CREDENTIALS_JSON:process.env.GOOGLE_CREDENTIALS_JSON,SHEET_ID:process.env.SHEET_ID,
     DRILL_SUMMARY_URL:process.env.DRILL_SUMMARY_URL}).then(status=>{if(status==='accepted'||status==='already-accepted')console.log('LINE '+status)}).catch(e=>{
     console.error(/^(CONFIG|NOTICE(?:_UNKNOWN|_READ|_WRITE)?|CHECK(?: (?:DRILL|LIMIT|CHANNEL|FORMAT)){1,3})$/.test(e.message)?e.message:'Connection or validation failed');process.exitCode=1;
   });
