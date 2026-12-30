@@ -22,9 +22,9 @@ function retryKey(day,to) {
   return [hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-');
 }
 
-import {completeHealth,notice} from './supplement.mjs';
+import {completeAll,completeHealth,holdForScore,lacksScore,notice,SCORE_STEP,SCORE_WAIT} from './supplement.mjs';
 import {updateSlot} from './worker.mjs';
-export async function deliver(env,now=Date.now(),load=morningRecord,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH),state=notice){
+export async function deliver(env,now=Date.now(),load=morningRecord,line=lineClient(env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH),state=notice,pause=ms=>new Promise(done=>setTimeout(done,ms))){
   const mode=env.MODE, to=env.LINE_TO_ID_HEALTH;
   if(!['check','test','daily','verify'].includes(mode)||!/^U[a-f0-9]{32}$/.test(to||'')||
     !env.LINE_CHANNEL_ACCESS_TOKEN_HEALTH)throw Error('CONFIG');
@@ -34,9 +34,9 @@ export async function deliver(env,now=Date.now(),load=morningRecord,line=lineCli
       throw Error('NOT_ENABLED');
   }else if(mode!=='check'&&env.ALLOWED_MODE!==mode)throw Error('NOT_ENABLED');
   const started=Date.now();
-  let update=false;
+  let update=false,at;
   if(mode==='daily'){
-    const at=Date.parse(env.SCHEDULED_AT);
+    at=Date.parse(env.SCHEDULED_AT);
     update=updateSlot(new Date(at));
     const regular=new Date(at).getUTCHours()===22&&[0,5].includes(new Date(at).getUTCMinutes());
     const beforeNoon=new Date(now+32400000).getUTCHours()<12;
@@ -70,9 +70,21 @@ export async function deliver(env,now=Date.now(),load=morningRecord,line=lineCli
   const quota=await line('quota'), used=await line('quota/consumption');
   if(quota.type!=='limited'||quota.value!==200||!Number.isInteger(used.totalUsage)||
     used.totalUsage<0||used.totalUsage>=190)throw Error('QUOTA');
-  const data=mode==='test' ? {...dates(now),sleepScore:92,sleepDuration:'06:35',
+  let data=mode==='test' ? {...dates(now),sleepScore:92,sleepDuration:'06:35',
     bedtime:'23:15',steps:null,streak:8,lessons:3,total:1200} : await current();
+  if(update){
+    for(let waited=0;waited<SCORE_WAIT&&Date.now()-started<SCORE_WAIT&&lacksScore(data);waited+=SCORE_STEP){
+      await pause(SCORE_STEP);
+      const next=await current();
+      // A failed read must not take away what is already there.
+      if(completeHealth(next))data=next;
+    }
+  }
+  // Three items without the score: once a day, and only if no card has shown them yet.
+  // An unreadable note counts as shown; the score still brings all four later.
+  const three=update&&lacksScore(data);
   if(update&&!completeHealth(data))return;
+  if(three&&(holdForScore(at)||await state(env,'base_read',data.today).catch(()=>true)))return;
   if(mode==='verify'&&[data.streak,data.lessons,data.total].some(n=>!Number.isSafeInteger(n)))
     throw Error('CONFIG');
   if(mode==='verify'&&!completeHealth(data))throw Error('HEALTH');
@@ -98,22 +110,35 @@ export async function deliver(env,now=Date.now(),load=morningRecord,line=lineCli
     if(finalTime-Date.parse(env.SCHEDULED_AT)>600000||dates(finalTime).today!==data.today)
       throw Error('TIME');
   }
-  const scope=(update||mode==='verify')?'supplement':mode==='test'?'test:classic-seven':'daily';
+  const scope=three?'three':(update||mode==='verify')?'supplement':mode==='test'?'test:classic-seven':'daily';
   const morning=mode==='daily'&&!update;
-  const missing=!completeHealth(data);
+  const missing=!completeAll(data),had=completeHealth(data)?'yes':'no';
+  const base=async action=>{
+    try{await state(env,'base_'+action,data.today)}
+    catch{if(env.DRILL_SUMMARY_URL)console.warn('NOTICE_BASE_FAILED')}
+  };
   let prior;
   if(morning){
     // Never suppress the regular drill card on a database outage.
     try{prior=await state(env,missing?'stage_missing':'stage_full',data.today)}
     catch{if(env.DRILL_SUMMARY_URL)console.warn('NOTICE_STAGE_FAILED')}
+    await base('stage_'+had);
   }
   const status=await line('push',{to,messages},retryKey(scope+':'+data.today,to));
+  if(three){
+    // The latch stays open for the score. A failed note repeats the same retry key.
+    await base('yes');
+    return;
+  }
   if(update||mode==='verify'){
     if(status==='accepted'||status==='already-accepted')await state(env,'done',data.today);
     if(mode==='verify')return status;
     return; // Never publish readiness in workflow logs.
   }
-  if(morning&&status==='accepted')await state(env,missing?'wait':'full',data.today);
+  if(morning&&status==='accepted'){
+    await state(env,missing?'wait':'full',data.today);
+    await base(had);
+  }
   if(morning&&status==='already-accepted'){
     // A retry's payload may differ. Never infer the original from a new snapshot.
     if(prior!==true){
